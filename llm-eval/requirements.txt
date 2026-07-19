@@ -1,0 +1,10 @@
+httpx>=0.27
+PyYAML>=6.0
+python-dotenv>=1.0        # loads .env (Qwen/DashScope creds); a built-in fallback parser exists too
+# Optional — only needed for Part 1 (tokenizer fertility) and for the local
+# model_registry.py survey (legal_eval/model_registry.py). Install if you run
+# `tokenizer`, or `python -m legal_eval.model_registry` / `load_model(...)`:
+# transformers>=4.44
+# torch>=2.2
+# accelerate>=0.30
+# bitsandbytes>=0.43       # only needed for int4 rows without a prequantized repo

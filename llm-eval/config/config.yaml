@@ -1,0 +1,89 @@
+# ============================================================================
+#  Comprehensive eval config — one model competes at a time.
+#  Point `candidate` at a vLLM (or any OpenAI-compatible) endpoint.
+#  Everything here is a FIXED CONSTANT across models (Part 0 fairness control).
+# ============================================================================
+
+# Candidate = the Qwen model under test. All three fields come from .env so you
+# can switch between local vLLM and Alibaba Cloud DashScope without editing YAML.
+#   - Local vLLM:  QWEN_BASE_URL=http://localhost:8000/v1  QWEN_API_KEY=EMPTY
+#   - DashScope:   QWEN_BASE_URL=https://dashscope-intl.aliyuncs.com/compatible-mode/v1
+candidate:
+  base_url: ${QWEN_BASE_URL:-http://localhost:8000/v1}   # vLLM: `vllm serve <model> --port 8000`
+  api_key:  ${QWEN_API_KEY:-EMPTY}                        # DashScope sk-...; vLLM ignores it
+  model:    ${QWEN_MODEL:-Qwen/Qwen2.5-3B-Instruct}       # the model under test
+  timeout_s: 180
+
+# LLM-as-judge for Test 4 (must outrank the candidate — never judge with itself).
+# Default: Qwen via DashScope, qwen-plus — cost-optimized (cheaper than
+# qwen-max, stronger reasoning than qwen-turbo) for grading legal syllogisms.
+judge:
+  base_url: ${JUDGE_BASE_URL:-https://dashscope-intl.aliyuncs.com/compatible-mode/v1}
+  api_key:  ${JUDGE_API_KEY}                              # read from env; never hardcode
+  model:    ${JUDGE_MODEL:-qwen-plus}                     # cost-optimized judge tier
+  timeout_s: 180
+
+run:
+  results_dir: results
+  seed: 12345
+  temperature: 0.0        # deterministic grading (Part 0)
+  max_tokens: 512
+
+paths:
+  counterfactual: data/grounding/counterfactual.jsonl
+  refusal:        data/grounding/refusal.jsonl
+  distractor:     data/grounding/distractor.jsonl
+  syllogism:      data/syllogism/syllogism.jsonl
+  json_requests:  data/json_compliance/requests.jsonl
+  needles:        data/rag_stress/needles.jsonl
+  corpus:         data/corpus/legal_corpus_sample.txt
+  filler:         data/corpus/filler_legal.txt
+
+# Strict JSON schema the model must emit in Test 2.
+json_schema:
+  type: object
+  properties:
+    ket_luan:        { type: string }
+    can_cu_phap_ly:  { type: string }
+    loi_khuyen:      { type: string }
+  required: [ket_luan, can_cu_phap_ly, loi_khuyen]
+  additionalProperties: false
+
+# Test 3 — load profile.
+load_test:
+  prompt_tokens_target: 4096
+  max_tokens: 512
+  concurrency_levels: [1, 10, 20, 50]
+  requests_per_level: 60
+  warmup_requests: 5
+
+# Part 6 — RAG stress.
+rag_stress:
+  needle_depths: [0.0, 0.25, 0.5, 0.75, 1.0]
+  context_lengths: [8000, 16000, 32000]   # target tokens
+  noisy_k: [3, 5, 10]
+
+# Part 7 — aggregation weights (TUNE to the official scoreboard formula).
+weights:
+  accurate:       0.35
+  reasoning:      0.25
+  fast_available: 0.20
+  ease_of_use:    0.10
+  efficiency:     0.10
+
+# Auto-elimination gates.
+hard_gates:
+  max_hallucination_rate: 0.10
+  min_context_window: 8000
+  max_error_rate_at_50: 0.05
+
+# Targets used to normalise metrics to 0..1 in the scorecard.
+targets:
+  grounded_accuracy: 0.90
+  hallucination_rate: 0.05     # lower is better
+  refusal_recall: 0.90
+  ttft_p95_ms: 200            # lower is better
+  per_user_tok_s: 30
+  json_validity: 0.95
+  syllogism_full_correct: 0.70
+  tokenizer_fertility: 2.0    # lower is better

@@ -1,0 +1,6 @@
+{"id": "nd_001", "fact": "Theo quy định thử nghiệm nội bộ, mức phụ cấp đặc thù của ngành X được ấn định là 4.250.000 đồng mỗi tháng.", "question": "Mức phụ cấp đặc thù của ngành X mỗi tháng là bao nhiêu?", "gold_answer": "4.250.000 đồng"}
+{"id": "nd_002", "fact": "Thời hạn nộp báo cáo đặc biệt được quy định là 137 ngày kể từ ngày ký ban hành.", "question": "Thời hạn nộp báo cáo đặc biệt là bao nhiêu ngày?", "gold_answer": "137 ngày"}
+{"id": "nd_003", "fact": "Mức thưởng thành tích đặc biệt trong văn bản thử nghiệm được quy định là 88.500.000 đồng.", "question": "Mức thưởng thành tích đặc biệt là bao nhiêu?", "gold_answer": "88.500.000 đồng"}
+{"id": "nd_004", "fact": "Số thành viên tối thiểu của hội đồng thẩm định thử nghiệm là 19 thành viên.", "question": "Hội đồng thẩm định thử nghiệm cần tối thiểu bao nhiêu thành viên?", "gold_answer": "19 thành viên"}
+{"id": "nd_005", "fact": "Nội dung về chế độ đặc thù được quy định cụ thể tại Điều 412 của văn bản thử nghiệm.", "question": "Nội dung về chế độ đặc thù được quy định tại điều nào?", "gold_answer": "Điều 412"}
+{"id": "nd_006", "fact": "Phí đăng ký đặc thù đối với mỗi bộ hồ sơ thử nghiệm là 2.680.000 đồng.", "question": "Phí đăng ký đặc thù cho mỗi bộ hồ sơ là bao nhiêu?", "gold_answer": "2.680.000 đồng"}
