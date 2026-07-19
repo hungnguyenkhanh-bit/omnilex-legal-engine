@@ -1,7 +1,7 @@
-"""Part 6 — RAG-specific stress tests.
+"""Part 5 — RAG-specific stress tests.
 
-6a  Long-context recall (needle-in-a-haystack) across depth x length.
-6c  Noisy-retrieval robustness (1 relevant chunk + k-1 distractor chunks).
+5a  Long-context recall (needle-in-a-haystack) across depth x length.
+5c  Noisy-retrieval robustness (1 relevant chunk + k-1 distractor chunks).
 
 A legal RAG lives or dies on these; many "32K" small models collapse past 8-16K.
 """
@@ -13,7 +13,7 @@ import random
 from ..client import LLMClient
 from ..graders import grade_grounded_answer
 from ..prompts import GROUNDING_SYSTEM, GROUNDING_USER
-from ..utils import load_jsonl, save_json
+from ..utils import load_jsonl, save_json, summarize_cache
 
 
 def _filler_words(path: str) -> list[str]:
@@ -24,8 +24,16 @@ def _filler_words(path: str) -> list[str]:
     return text.split()
 
 
+# Vietnamese BPE fertility is ~1.2 tokens/word (measured on the Qwen2.5
+# tokenizer via `part1_tokenizer` against this repo's own VN legal corpus —
+# see README/EVALUATION_PLAN.md Part 1), not the ~0.75 tokens/word an
+# English-centric heuristic would assume. Sizing off 0.75 here silently
+# inflates every target by ~1.6x for Vietnamese filler text.
+_VN_TOKENS_PER_WORD = 1.2
+
+
 def _haystack(filler: list[str], needle: str, target_tokens: int, depth: float) -> str:
-    n_words = max(int(target_tokens / 0.75), 50)
+    n_words = max(int(target_tokens / _VN_TOKENS_PER_WORD), 50)
     body = (filler * (n_words // max(len(filler), 1) + 1))[:n_words]
     pos = int(len(body) * depth)
     return " ".join(body[:pos]) + "\n\n" + needle + "\n\n" + " ".join(body[pos:])
@@ -45,8 +53,12 @@ def run(cfg: dict, client: LLMClient) -> dict:
     rng = random.Random(cfg["run"]["seed"])
     rs = cfg["rag_stress"]
 
-    # ---- 6a needle recall heatmap ----
-    heatmap, items_6a = {}, []
+    # ---- 5a needle recall heatmap ----
+    # NB: for a fixed (length, depth), the haystack prefix before the needle is
+    # identical across all needles (deterministic filler) — iterating needles
+    # innermost keeps that shared prefix temporally adjacent, which is exactly
+    # what DashScope/OpenAI implicit prefix caching needs to hit.
+    heatmap, items_5a, calls_5a = {}, [], []
     for length in rs["context_lengths"]:
         heatmap[length] = {}
         for depth in rs["needle_depths"]:
@@ -54,14 +66,17 @@ def run(cfg: dict, client: LLMClient) -> dict:
             for nd in needles:
                 ctx = _haystack(filler, nd["fact"], length, depth)
                 r = _ask(client, cfg, ctx, nd["question"])
+                calls_5a.append(r)
                 g = grade_grounded_answer(nd["gold_answer"], None, r.text)
                 correct += int(g["passed"])
-                items_6a.append({"needle": nd["id"], "length": length, "depth": depth,
+                items_5a.append({"needle": nd["id"], "length": length, "depth": depth,
                                  "passed": g["passed"], "output": r.text})
             heatmap[length][depth] = round(correct / max(len(needles), 1), 3)
 
-    # ---- 6c noisy retrieval ----
-    noisy_acc, items_6c = {}, []
+    # ---- 5c noisy retrieval ----
+    # No shared prefix here by design (chunks are shuffled per item to mimic a
+    # real, imperfect retriever) — caching offers little for this sub-test.
+    noisy_acc, items_5c, calls_5c = {}, [], []
     chunk_size = 60
     for k in rs["noisy_k"]:
         correct = 0
@@ -73,9 +88,10 @@ def run(cfg: dict, client: LLMClient) -> dict:
             rng.shuffle(chunks)
             ctx = "\n\n---\n\n".join(chunks)
             r = _ask(client, cfg, ctx, nd["question"])
+            calls_5c.append(r)
             g = grade_grounded_answer(nd["gold_answer"], None, r.text)
             correct += int(g["passed"])
-            items_6c.append({"needle": nd["id"], "k": k, "passed": g["passed"], "output": r.text})
+            items_5c.append({"needle": nd["id"], "k": k, "passed": g["passed"], "output": r.text})
         noisy_acc[k] = round(correct / max(len(needles), 1), 3)
 
     all_recall = [v for d in heatmap.values() for v in d.values()]
@@ -86,8 +102,10 @@ def run(cfg: dict, client: LLMClient) -> dict:
             sum(heatmap[max(heatmap)].values()) / max(len(rs["needle_depths"]), 1), 3),
         "noisy_accuracy_by_k": noisy_acc,
         "n_needles": len(needles),
+        "cache_needle_recall": summarize_cache(calls_5a),
+        "cache_noisy_retrieval": summarize_cache(calls_5c),
     }
     out_dir = os.path.join(cfg["run"]["results_dir"], client.model.replace("/", "__"))
-    save_json(os.path.join(out_dir, "part6_rag_stress.json"),
-              {"metrics": metrics, "items_6a": items_6a, "items_6c": items_6c})
+    save_json(os.path.join(out_dir, "part5_rag_stress.json"),
+              {"metrics": metrics, "items_5a": items_5a, "items_5c": items_5c})
     return metrics

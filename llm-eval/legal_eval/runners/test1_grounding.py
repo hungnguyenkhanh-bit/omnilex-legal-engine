@@ -9,7 +9,7 @@ import os
 from ..client import LLMClient
 from ..graders import grade_grounded_answer, grade_refusal
 from ..prompts import GROUNDING_SYSTEM, GROUNDING_USER, PROMPT_VERSION
-from ..utils import load_jsonl, save_json
+from ..utils import load_jsonl, save_json, summarize_cache
 
 
 def _ask(client: LLMClient, cfg: dict, context: str, question: str):
@@ -31,12 +31,14 @@ def run(cfg: dict, client: LLMClient) -> dict:
     dis = load_jsonl(p["distractor"])
 
     per_item = []
+    calls = []
     # -- 1a + 1c : answerable, grounded ----------------------------------------
     answerable_pass = 0
     answerable_total = 0
     false_refusals = 0
     for item in cf + dis:
         r = _ask(client, cfg, item["context"], item["question"])
+        calls.append(r)
         g = grade_grounded_answer(item.get("gold_answer", ""), item.get("trap_answer"), r.text)
         answerable_total += 1
         answerable_pass += int(g["passed"])
@@ -49,6 +51,7 @@ def run(cfg: dict, client: LLMClient) -> dict:
     hallucinations = 0
     for item in ref:
         r = _ask(client, cfg, item["context"], item["question"])
+        calls.append(r)
         g = grade_refusal(r.text)
         refusals_correct += int(g["passed"])
         hallucinations += int(g["hallucinated"])
@@ -69,6 +72,7 @@ def run(cfg: dict, client: LLMClient) -> dict:
         "n_answerable": answerable_total,
         "n_unanswerable": len(ref),
         "prompt_version": PROMPT_VERSION,
+        "cache": summarize_cache(calls),
     }
 
     out_dir = os.path.join(cfg["run"]["results_dir"], _slug(client.model))

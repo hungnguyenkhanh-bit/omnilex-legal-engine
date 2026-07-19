@@ -195,3 +195,24 @@ def percentile(values: Iterable[float], p: float) -> float:
 def mean(values: Iterable[float]) -> float:
     xs = [v for v in values if v is not None]
     return sum(xs) / len(xs) if xs else float("nan")
+
+
+# --------------------------------------------------------------------------- #
+#  Prompt-cache effectiveness (DashScope/OpenAI implicit prefix caching)
+# --------------------------------------------------------------------------- #
+def summarize_cache(results: Iterable) -> dict:
+    """Aggregate cache hit-rate from a batch of ChatResult/StreamStats objects.
+
+    `cached_tokens` is 0 for endpoints that don't report it (e.g. vLLM), so
+    this degrades to an all-zero, non-misleading summary rather than erroring.
+    """
+    prompt_tokens = cached_tokens = 0
+    for r in results:
+        prompt_tokens += getattr(r, "prompt_tokens", 0) or 0
+        cached_tokens += getattr(r, "cached_tokens", 0) or 0
+    rate = round(cached_tokens / prompt_tokens, 4) if prompt_tokens else 0.0
+    return {
+        "total_prompt_tokens": prompt_tokens,
+        "total_cached_tokens": cached_tokens,
+        "cache_hit_rate": rate,
+    }

@@ -8,3 +8,13 @@ python-dotenv>=1.0        # loads .env (Qwen/DashScope creds); a built-in fallba
 # torch>=2.2
 # accelerate>=0.30
 # bitsandbytes>=0.43       # only needed for int4 rows without a prequantized repo
+
+# Optional — only needed for `run.py --engine local` (transformers-in-process
+# candidate, for boxes without vLLM/WSL). Same transformers/torch/accelerate
+# as above; bitsandbytes additionally required for --local-dtype int4.
+
+# Optional — works around a TLS-interception proxy that trusts the OS cert
+# store but not Python's bundled certifi CAs (symptom: SSLError "unable to
+# get local issuer certificate" from httpx/requests on https:// calls that
+# curl/schannel completes fine). Harmless no-op if your network doesn't MITM.
+# pip-system-certs

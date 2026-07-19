@@ -4,6 +4,8 @@
 
 **Design principle:** Every model competes under *identical* conditions (same serving stack, same prompts, same hardware, same decoding params). We isolate one variable at a time. A model only "wins" a test if the difference is attributable to the **model**, not the harness.
 
+> **Scope note:** this revision drops the Fast & Available test (serving-stack latency/throughput under concurrent load) — it's a property of the serving stack (vLLM + hardware), not the model, and needs a real multi-tenant server to be meaningful, which is out of scope for this harness. If the organizers' scoreboard scores Fast & Available, weight it there separately; Part 6's aggregation weights below only cover Accurate / Reasoning / Ease-of-use / Efficiency.
+
 ---
 
 ## Part 0 — Standardization & Fairness Controls (do this FIRST)
@@ -15,9 +17,8 @@ Before any test runs, lock these constants. If they drift between models, every 
 | Serving engine | **vLLM** (same version) for all | Continuous batching + paged attention; fair latency |
 | Base precision | **BF16** (never FP32) | FP32 wastes memory/latency for zero quality gain |
 | Quant matrix | BF16 → INT8 (W8A8) → INT4 (AWQ/GPTQ) | Same recipe per model; quant is a *separate axis* |
-| Hardware | 1 fixed GPU (record exact model, e.g. A100-40GB/L4/4090) | TTFT is hardware-bound |
+| Hardware | 1 fixed GPU (record exact model, e.g. A100-40GB/L4/4090) | Generation speed is hardware-bound |
 | Decoding (quality tests) | `temperature=0, top_p=1, seed=fixed` | Deterministic, reproducible grading |
-| Decoding (load tests) | `temperature=0, max_tokens=512` | Consistent output length |
 | Prompt templates | One frozen system+user template per test, versioned | Prompt changes = confounder |
 | Max context tested | Model's native window (8K–32K) | No YaRN/rope hacks unless declared |
 
@@ -34,7 +35,7 @@ Before any test runs, lock these constants. If they drift between models, every 
 
 ## Part 1 — Tokenizer Efficiency for Vietnamese (static, cheap, run once)
 
-A model that shreds Vietnamese into too many tokens wastes context budget and slows generation — silently hurting Tests 1, 3, 4.
+A model that shreds Vietnamese into too many tokens wastes context budget and slows generation — silently hurting Tests 1 and 3.
 
 **Metric — Token Fertility:** `fertility = num_tokens / num_words` on a Vietnamese legal corpus sample (≥ 50k words of decrees/laws).
 
@@ -86,7 +87,7 @@ Insert 2–4 **distractor legal chunks** (similar topic, different numbers) plus
 
 ---
 
-## Part 3 — Test 4: Legal Syllogism / Multi-Hop Reasoning (→ *Reasoning*)
+## Part 3 — Test 3: Legal Syllogism / Multi-Hop Reasoning (→ *Reasoning*)
 
 Tests whether the small model **connects facts** vs. copies text.
 
@@ -112,7 +113,7 @@ Score each answer 1–5 on **four independent axes** (judge sees gold chain, is 
 | Fully-correct rate (all axes ≥ 4) | ≥ 0.70 |
 | Fabricated-citation rate | ≤ 0.03 |
 
-> Expect sub-4B models to struggle most here. A "thinking"-capable model (e.g. Qwen3 reasoning mode) may pull ahead — but check its param count and its latency cost in Test 3.
+> Expect sub-4B models to struggle most here. A "thinking"-capable model (e.g. Qwen3 reasoning mode) may pull ahead — but check its param count, and be aware thinking modes add real per-request latency even though this plan no longer measures it directly.
 
 ---
 
@@ -143,68 +144,49 @@ Run **200 diverse legal requests** per mode. Parse each output.
 
 ---
 
-## Part 5 — Test 3: Latency & Throughput Under Load (→ *Fast & Available*)
+## Part 5 — RAG-Specific Stress Tests (competition is a retrieval task)
 
-### ⚠️ This is largely a *serving-stack* result — hold the stack constant
-With a 4K-token prefill, TTFT is dominated by vLLM + GPU, not the 3B-vs-4B choice. Attribute results carefully.
+Your tests otherwise miss long-context behavior, which a legal RAG lives or dies on.
 
-### Procedure
-- Fixed prompt length ≈ **4K tokens** (realistic RAG), fixed `max_tokens=512`.
-- **Concurrency sweep:** 1 → 10 → 20 → 50 simultaneous requests.
-- Warm up first (discard first N), then measure ≥ 200 requests per level.
-- Tool: `vllm bench serve` / `locust` / `k6`.
-
-### Metrics (report p50 / p95 / p99 at each concurrency)
-| Metric | Definition | Target |
-|---|---|---|
-| **TTFT** | Time to first token | p95 < 200 ms (aggressive; hardware-dependent) |
-| **TPOT / ITL** | Inter-token latency (per-user speed) | stable across load |
-| **Per-user tokens/sec** | decode throughput per request | ≥ 30 tok/s |
-| **System throughput** | total tokens/sec across all users | higher = better |
-| **Degradation factor** | tok/s@50 ÷ tok/s@1 | ≥ 0.5 (graceful) |
-| **Error/timeout rate** @50 | failed requests | 0% |
-
-### Quantization axis (the one place quant matters)
-Run this test at **BF16 vs INT8 vs INT4** for the finalist(s). Report the **quality-vs-speed trade**: does INT4 recover Test-3 targets *without* dropping below Test-1/Test-4 thresholds? A model is only "quant-viable" if its INT4 quality stays within an acceptable delta (e.g. Grounded Accuracy drop ≤ 2 pts).
-
----
-
-## Part 6 — RAG-Specific Stress Tests (competition is a retrieval task)
-
-Your four tests miss long-context behavior, which a legal RAG lives or dies on.
-
-### 6a — Long-Context Recall ("needle in a haystack")
+### 5a — Long-Context Recall ("needle in a haystack")
 Place a target provision at varying depths (0%, 25%, 50%, 75%, 100%) inside contexts of **8K / 16K / 32K** tokens; ask for it.
 - Metric: **recall accuracy vs. depth × length** heatmap. Many small models degrade badly past 8–16K even when they *claim* 32K.
 
-### 6b — Multi-Document Synthesis
+### 5b — Multi-Document Synthesis
 Answer requiring info combined from **3–5 separate documents**.
-- Metric: synthesis correctness (LLM-judge, same rubric as Test 4).
+- Metric: synthesis correctness (LLM-judge, same rubric as Test 3).
 
-### 6c — Noisy-Retrieval Robustness
+### 5c — Noisy-Retrieval Robustness
 Feed the top-k as a real retriever would: 1 relevant + k−1 irrelevant chunks.
 - Metric: accuracy vs. **signal-to-noise ratio** (k = 3, 5, 10). Tests resilience to imperfect retrieval — the real production condition.
 
+### Quantization axis (if you compare precisions)
+Run the quality tests at **BF16 vs INT8 vs INT4** for the finalist(s). A model is only
+"quant-viable" if its INT4 quality stays within an acceptable delta of BF16 (e.g.
+Grounded Accuracy drop ≤ 2 pts) — this is a quality-preservation check now, not a
+quality-vs-speed trade (that needed the removed latency test).
+
 ---
 
-## Part 7 — Scoring, Aggregation & Decision
+## Part 6 — Scoring, Aggregation & Decision
 
 ### Per-criterion composite (normalize each metric to 0–1, then weight)
 
 | Competition criterion | Fed by | Suggested weight |
 |---|---|---|
-| **Accurate** | Test 1 (grounding/hallucination) + 6a/6b/6c | **35%** |
-| **Reasoning** | Test 4 (syllogism) | **25%** |
-| **Fast & Available** | Test 3 (latency/throughput) | **20%** |
-| **Ease-of-use** | Test 2 (structured output) | **10%** |
-| **Efficiency/fit** | Part 1 tokenizer + quant-viability | **10%** |
+| **Accurate** | Test 1 (grounding/hallucination) + 5a/5b/5c | **45%** |
+| **Reasoning** | Test 3 (syllogism) | **30%** |
+| **Ease-of-use** | Test 2 (structured output) | **12.5%** |
+| **Efficiency/fit** | Part 1 tokenizer + quant-viability | **12.5%** |
+
+*(Fast & Available is out of scope — see the scope note in Part 0 — so its 20%
+was redistributed proportionally across these four rather than left unscored.)*
 
 > Adjust weights to match the **actual scoreboard formula** once the organizers publish it. If the leaderboard is pure retrieval accuracy, push *Accurate* toward 50%+.
 
 ### Hard gates (auto-eliminate regardless of composite)
 - Hallucination Rate > 0.10
 - Any eligibility failure (param count, license, context < 8K)
-- Error rate @50 concurrency > 5%
 
 ### Deliverable: one scorecard per (model × precision)
 Rank by weighted composite; break ties by (1) hallucination rate, (2) INT4 quant-viability, (3) tokenizer fertility. Recommend the **top model + its shippable precision**.
@@ -216,10 +198,10 @@ Rank by weighted composite; break ties by (1) hallucination rate, (2) INT4 quant
 | Model | Params | Ctx | VN quality | Role in eval |
 |---|---|---|---|---|
 | Qwen2.5-3B-Instruct | 3.09B ✅ | 32K | good | **Safe baseline** (best JSON/instruction) |
-| Phi-4-mini | 3.8B ✅ | 128K | weaker | Reasoning challenger (Test 4) |
+| Phi-4-mini | 3.8B ✅ | 128K | weaker | Reasoning challenger (Test 3) |
 | Qwen3-4B / Qwen3.5-4B | ~4.0B ⚠️ | 32K–256K | good | Reasoning (thinking mode) — **verify < 4B** |
 | Qwen-SEA-LION-v4-4B | ~4B ⚠️ | 256K | **VN-optimized** | VN specialist — verify param count |
-| Sailor2-1B | 1B ✅ | 32K | **explicit VN** | Efficiency/tokenizer play; may be too weak on Test 4 |
+| Sailor2-1B | 1B ✅ | 32K | **explicit VN** | Efficiency/tokenizer play; may be too weak on Test 3 |
 
 Cross-validate every finalist on the public **[VMLU](https://github.com/ZaloAI-Jaist/VMLU)** benchmark as an external sanity check.
 
@@ -229,5 +211,5 @@ Cross-validate every finalist on the public **[VMLU](https://github.com/ZaloAI-J
 
 1. **Week 1:** Confirm rules; eligibility gate + Part 1 tokenizer screen → shortlist 3–4 models.
 2. **Week 2:** Build the 150 grounding + 60 syllogism + 200 JSON datasets from real VN legal text. Stand up vLLM harness.
-3. **Week 3:** Run Tests 1, 2, 4 + RAG stress (Part 6) at BF16 on shortlist.
-4. **Week 4:** Test 3 load sweep + quant matrix (INT8/INT4) on finalists; aggregate scorecards; pick winner + precision.
+3. **Week 3:** Run Tests 1, 2, 3 + RAG stress (Part 5) at BF16 on shortlist.
+4. **Week 4:** Quant matrix (INT8/INT4) on finalists; aggregate scorecards; pick winner + precision.

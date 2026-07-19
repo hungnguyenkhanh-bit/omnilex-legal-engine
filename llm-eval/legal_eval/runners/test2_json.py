@@ -11,12 +11,13 @@ import os
 from ..client import LLMClient
 from ..graders import grade_json
 from ..prompts import JSON_SYSTEM, JSON_USER, PROMPT_VERSION
-from ..utils import load_jsonl, save_json
+from ..utils import load_jsonl, save_json, summarize_cache
 
 
 def _run_mode(cfg, client, requests, required_keys, schema, guided: bool):
     per_item, agg = [], {"strict_valid": 0, "schema_ok": 0,
                          "preamble_contamination": 0, "diacritics_ok": 0}
+    calls = []
     for item in requests:
         r = client.chat(
             [
@@ -29,6 +30,7 @@ def _run_mode(cfg, client, requests, required_keys, schema, guided: bool):
             seed=cfg["run"]["seed"],
             guided_json=schema if guided else None,
         )
+        calls.append(r)
         g = grade_json(r.text, required_keys)
         for k in agg:
             agg[k] += int(g[k])
@@ -41,6 +43,7 @@ def _run_mode(cfg, client, requests, required_keys, schema, guided: bool):
         "preamble_contamination_rate": round(agg["preamble_contamination"] / n, 4),
         "diacritic_integrity_rate": round(agg["diacritics_ok"] / n, 4),
         "n": len(requests),
+        "cache": summarize_cache(calls),
     }, per_item
 
 

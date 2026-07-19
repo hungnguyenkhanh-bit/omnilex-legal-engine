@@ -1,4 +1,4 @@
-"""Test 4 — Legal syllogism / multi-hop reasoning (→ Reasoning).
+"""Test 3 — Legal syllogism / multi-hop reasoning (→ Reasoning).
 
 Candidate answers; a LARGE judge model scores 4 axes (1-5) as strict JSON.
 """
@@ -15,7 +15,7 @@ from ..prompts import (
     SYLLOGISM_SYSTEM,
     SYLLOGISM_USER,
 )
-from ..utils import load_jsonl, mean, save_json
+from ..utils import load_jsonl, mean, save_json, summarize_cache
 
 _AXES = ["conclusion", "reasoning", "citation", "no_overreach"]
 
@@ -23,6 +23,7 @@ _AXES = ["conclusion", "reasoning", "citation", "no_overreach"]
 def run(cfg: dict, client: LLMClient, judge: LLMClient) -> dict:
     items = load_jsonl(cfg["paths"]["syllogism"])
     per_item, scored = [], []
+    candidate_calls, judge_calls = [], []
 
     for item in items:
         ans = client.chat(
@@ -35,6 +36,7 @@ def run(cfg: dict, client: LLMClient, judge: LLMClient) -> dict:
             max_tokens=cfg["run"]["max_tokens"],
             seed=cfg["run"]["seed"],
         )
+        candidate_calls.append(ans)
         judge_reply = judge.chat(
             [
                 {"role": "system", "content": JUDGE_SYSTEM},
@@ -49,7 +51,13 @@ def run(cfg: dict, client: LLMClient, judge: LLMClient) -> dict:
             ],
             temperature=0.0,
             max_tokens=400,
+            # Grading is short-form JSON scoring, not deep reasoning — disable
+            # "thinking" so a fixed max_tokens budget isn't silently consumed
+            # by invisible reasoning tokens (Gemini-family judges; harmless
+            # pass-through for providers that don't recognize the field).
+            extra_body={"reasoning_effort": "none"},
         )
+        judge_calls.append(judge_reply)
         scores = parse_judge_scores(judge_reply.text)
         rec = {"id": item["id"], "answer": ans.text, "answer_error": ans.error,
                "judge_raw": judge_reply.text, "judge_error": judge_reply.error,
@@ -67,8 +75,10 @@ def run(cfg: dict, client: LLMClient, judge: LLMClient) -> dict:
         "fully_correct_rate": round(sum(s["fully_correct"] for s in scored) / n, 4),
         "fabricated_citation_rate": round(fabricated / n, 4),
         "prompt_version": PROMPT_VERSION,
+        "cache_candidate": summarize_cache(candidate_calls),
+        "cache_judge": summarize_cache(judge_calls),
     }
     out_dir = os.path.join(cfg["run"]["results_dir"], client.model.replace("/", "__"))
-    save_json(os.path.join(out_dir, "test4_syllogism.json"),
+    save_json(os.path.join(out_dir, "test3_syllogism.json"),
               {"metrics": metrics, "items": per_item})
     return metrics

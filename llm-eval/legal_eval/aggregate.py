@@ -1,4 +1,4 @@
-"""Part 7 — aggregate per-test result files into a weighted scorecard, apply
+"""Part 6 — aggregate per-test result files into a weighted scorecard, apply
 hard gates, and rank (model x precision) runs.
 
 Reads results/<model_slug>/*.json produced by the runners.
@@ -40,41 +40,29 @@ def score_model(cfg: dict, model_slug: str) -> dict:
 
     t1 = _load(os.path.join(base, "test1_grounding.json"))
     t2 = _load(os.path.join(base, "test2_json.json"))
-    t3 = _load(os.path.join(base, "test3_latency.json"))
-    t4 = _load(os.path.join(base, "test4_syllogism.json"))
+    t3 = _load(os.path.join(base, "test3_syllogism.json"))
     p1 = _load(os.path.join(base, "part1_tokenizer.json"))
-    p6 = _load(os.path.join(base, "part6_rag_stress.json"))
+    p5 = _load(os.path.join(base, "part5_rag_stress.json"))
 
     sub: dict[str, float | None] = {}
 
     # --- Accurate ---
-    if t1 or p6:
+    if t1 or p5:
         parts = []
         if t1:
             m = t1["metrics"]
             parts.append(_higher_is_better(m["grounded_accuracy"], t["grounded_accuracy"]))
             parts.append(_lower_is_better(max(m["hallucination_rate"], 1e-6), t["hallucination_rate"]))
             parts.append(_higher_is_better(m["refusal_recall"], t["refusal_recall"]))
-        if p6:
-            parts.append(p6["metrics"]["mean_needle_recall"])
+        if p5:
+            parts.append(p5["metrics"]["mean_needle_recall"])
         parts = [p for p in parts if p is not None]
         sub["accurate"] = sum(parts) / len(parts) if parts else None
 
     # --- Reasoning ---
-    if t4:
-        m = t4["metrics"]
-        sub["reasoning"] = _higher_is_better(m["fully_correct_rate"], t["syllogism_full_correct"])
-
-    # --- Fast & Available ---
     if t3:
         m = t3["metrics"]
-        parts = [
-            _lower_is_better(m["ttft_p95_ms_at_max_conc"], t["ttft_p95_ms"]),
-            _higher_is_better(m["per_user_tok_s_at_1"], t["per_user_tok_s"]),
-            _clamp01(m["degradation_factor"] / 0.5),
-        ]
-        parts = [p for p in parts if p is not None]
-        sub["fast_available"] = sum(parts) / len(parts) if parts else None
+        sub["reasoning"] = _higher_is_better(m["fully_correct_rate"], t["syllogism_full_correct"])
 
     # --- Ease-of-use (native / free-generation discipline) ---
     if t2:
@@ -106,9 +94,6 @@ def score_model(cfg: dict, model_slug: str) -> dict:
     if t1 and t1["metrics"]["hallucination_rate"] > hg["max_hallucination_rate"]:
         gate_failures.append(
             f"hallucination_rate {t1['metrics']['hallucination_rate']} > {hg['max_hallucination_rate']}")
-    if t3 and t3["metrics"]["error_rate_at_max_conc"] > hg["max_error_rate_at_50"]:
-        gate_failures.append(
-            f"error_rate@max {t3['metrics']['error_rate_at_max_conc']} > {hg['max_error_rate_at_50']}")
 
     return {
         "model": model_slug,
@@ -133,7 +118,7 @@ def build_scorecard(cfg: dict) -> list[dict]:
 
 
 def print_scorecard(cards: list[dict]) -> None:
-    crits = ["accurate", "reasoning", "fast_available", "ease_of_use", "efficiency"]
+    crits = ["accurate", "reasoning", "ease_of_use", "efficiency"]
     hdr = f"{'MODEL':<34}{'COMP':>7}  " + "".join(f"{c[:8]:>9}" for c in crits) + "  GATE"
     print("\n" + hdr)
     print("-" * len(hdr))
