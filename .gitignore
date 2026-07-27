@@ -21,6 +21,12 @@ ENV/
 llm-eval/results/
 results/
 
+# ---- Base retrieval data and exported Qdrant snapshots ----
+base-sys/data/
+base-sys/snapshots/*.snapshot
+base-sys/qdrant_storage
+!base-sys/snapshots/.gitkeep
+
 # ---- Caches / tooling ----
 .pytest_cache/
 .mypy_cache/
